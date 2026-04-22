@@ -1,0 +1,21 @@
+# Supabase Configuration
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+
+# Optional: For webhook signature verification
+SUPABASE_WEBHOOK_SECRET=your_webhook_secret_here
+
+# Get these values from your Supabase project settings:
+# 1. Go to https://supabase.com/dashboard
+# 2. Select your project
+# 3. Go to Settings > API
+# 4. Copy the Project URL (NEXT_PUBLIC_SUPABASE_URL)
+# 5. Copy the anon public key (NEXT_PUBLIC_SUPABASE_ANON_KEY)
+# 6. Copy the service_role key (SUPABASE_SERVICE_ROLE_KEY) - keep this secret!
+
+# Instructions:
+# 1. Copy this file to .env.local
+# 2. Fill in your actual Supabase credentials
+# 3. Make sure .env.local is in your .gitignore file
+# 4. Restart your development server

@@ -120,7 +120,7 @@ export default function RegisterPage() {
             <img 
               src="/image/bulan-logo.png" 
               alt="Bulan Inventory Logo" 
-              className="h-12 w-auto"
+              className="h-20 w-auto drop-shadow-lg"
             />
           </div>
           <h1 className="text-3xl font-bold text-gray-900 mb-2">

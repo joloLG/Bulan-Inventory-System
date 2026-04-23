@@ -47,6 +47,8 @@ export default function UserDashboard() {
 
   const [activeTab, setActiveTab] = useState('inventory')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [filterType, setFilterType] = useState('all')
+  const [filterItem, setFilterItem] = useState('')
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false)
   const [isClassDialogOpen, setIsClassDialogOpen] = useState(false)
   const [isLocationDialogOpen, setIsLocationDialogOpen] = useState(false)
@@ -158,14 +160,44 @@ export default function UserDashboard() {
     item.description?.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
-  const filteredBorrowers = borrowers.filter(borrower => 
-    borrower.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    borrower.contact_number?.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  // Enhanced filtering for Borrowers
+  const filteredBorrowers = borrowers.filter(borrower => {
+    const matchesSearch = searchTerm === '' || 
+      borrower.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      borrower.contact_number?.toLowerCase().includes(searchTerm.toLowerCase())
+    
+    const matchesItemFilter = filterItem === '' || 
+      borrowTransactions.some(t => 
+        t.borrower_id === borrower.id && 
+        items.find(i => i.id === t.item_id)?.name.toLowerCase().includes(filterItem.toLowerCase())
+      )
+    
+    return matchesSearch && matchesItemFilter
+  })
 
-  const filteredTransactions = [...borrowTransactions, ...itemGiveaways].filter(transaction => 
-    transaction.id.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  // Enhanced filtering for Transactions
+  const filteredTransactions = [...borrowTransactions, ...itemGiveaways].filter(transaction => {
+    const matchesSearch = searchTerm === '' || 
+      transaction.id.toLowerCase().includes(searchTerm.toLowerCase())
+    
+    let itemName = ''
+    if ('borrower_id' in transaction) {
+      // Borrow transaction
+      itemName = items.find(i => i.id === transaction.item_id)?.name || ''
+    } else {
+      // Giveaway transaction
+      itemName = items.find(i => i.id === transaction.item_id)?.name || ''
+    }
+    
+    const matchesItemFilter = filterItem === '' || 
+      itemName.toLowerCase().includes(filterItem.toLowerCase())
+    
+    const matchesTypeFilter = filterType === 'all' || 
+      (filterType === 'borrow' && 'borrower_id' in transaction) ||
+      (filterType === 'giveaway' && !('borrower_id' in transaction))
+    
+    return matchesSearch && matchesItemFilter && matchesTypeFilter
+  })
 
   const stats = {
     totalItems: items.length,
@@ -174,45 +206,164 @@ export default function UserDashboard() {
     totalTransactions: borrowTransactions.length + itemGiveaways.length
   }
 
+  // Enhanced CSV download for different tabs
   const downloadCSV = () => {
-    const allTransactions = [
-      ...borrowTransactions.map(t => ({
-        type: 'Borrow',
-        person: borrowers.find(b => b.id === t.borrower_id)?.name || 'Unknown',
-        item: items.find(i => i.id === t.item_id)?.name || 'Unknown',
-        quantity: t.quantity_borrowed,
-        date: t.borrow_date,
-        status: t.status
-      })),
-      ...itemGiveaways.map(g => ({
-        type: 'Giveaway',
-        person: g.person_name,
-        item: items.find(i => i.id === g.item_id)?.name || 'Unknown',
-        quantity: g.quantity,
-        date: g.date_given,
-        status: 'Given'
-      }))
-    ]
+    let csvContent: string[][] = []
+    let filename = ''
     
-    const csvContent = [
-      ['Type', 'Person', 'Item', 'Quantity', 'Date', 'Status'],
-      ...allTransactions.map(t => [t.type, t.person, t.item, t.quantity, t.date, t.status])
-    ].map(row => row.join(',')).join('\n')
-
-    const blob = new Blob([csvContent], { type: 'text/csv' })
+    if (activeTab === 'inventory') {
+      csvContent = [
+        ['Item Name', 'SN / Item Number', 'Category', 'Class', 'Location', 'Quantity', 'Unit', 'Minimum Stock', 'Status'],
+        ...filteredItems.map(item => [
+          item.name,
+          item.item_number || 'N/A',
+          categories.find(c => c.id === item.category_id)?.name || 'Uncategorized',
+          itemClasses.find(c => c.id === item.class_id)?.name || 'Unclassified',
+          locations.find(l => l.id === item.location_id)?.name || 'Unlocated',
+          item.quantity,
+          item.unit,
+          item.minimum_stock,
+          item.quantity <= item.minimum_stock ? 'Low Stock' : 'In Stock'
+        ])
+      ]
+      filename = `inventory_${new Date().toISOString().split('T')[0]}.csv`
+    } else if (activeTab === 'borrowers') {
+      csvContent = [
+        ['Borrower Name', 'Contact Number', 'Item', 'Quantity', 'Borrow Date', 'Status'],
+        ...borrowTransactions.filter(t => t.status === 'borrowed').map(transaction => {
+          const borrower = borrowers.find(b => b.id === transaction.borrower_id)
+          const item = items.find(i => i.id === transaction.item_id)
+          return [
+            borrower?.name || 'Unknown',
+            borrower?.contact_number || 'N/A',
+            item?.name || 'Unknown',
+            transaction.quantity_borrowed,
+            new Date(transaction.borrow_date).toLocaleDateString(),
+            'Borrowed'
+          ]
+        })
+      ]
+      filename = `borrowers_${new Date().toISOString().split('T')[0]}.csv`
+    } else if (activeTab === 'transactions') {
+      const allTransactions = [
+        ...borrowTransactions.map(t => ({
+          type: 'Borrow',
+          person: borrowers.find(b => b.id === t.borrower_id)?.name || 'Unknown',
+          item: items.find(i => i.id === t.item_id)?.name || 'Unknown',
+          quantity: t.quantity_borrowed,
+          date: t.borrow_date,
+          status: t.status === 'borrowed' ? 'Borrowed' : `Returned (${t.return_date})`
+        })),
+        ...itemGiveaways.map(g => ({
+          type: 'Giveaway',
+          person: g.person_name,
+          item: items.find(i => i.id === g.item_id)?.name || 'Unknown',
+          quantity: g.quantity,
+          date: g.date_given,
+          status: 'Given'
+        }))
+      ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      
+      csvContent = [
+        ['Type', 'Person', 'Item', 'Quantity', 'Date', 'Status'],
+        ...allTransactions.map(t => [
+          t.type,
+          t.person,
+          t.item,
+          t.quantity,
+          new Date(t.date).toLocaleDateString(),
+          t.status
+        ])
+      ]
+      filename = `transactions_${new Date().toISOString().split('T')[0]}.csv`
+    }
+    
+    const csvString = csvContent.map(row => row.join(',')).join('\n')
+    const blob = new Blob([csvString], { type: 'text/csv' })
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `transactions_${new Date().toISOString().split('T')[0]}.csv`
+    link.download = filename
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
     window.URL.revokeObjectURL(url)
-    showSuccessModal('Export Successful', 'Your transactions have been exported to CSV')
+    showSuccessModal('Export Successful', `Your ${activeTab} data has been exported to CSV`)
   }
 
+  // Enhanced PDF download
   const downloadPDF = () => {
-    showSuccessModal('PDF Export', 'PDF generation would be implemented here with a library like jsPDF or react-pdf', 'warning')
+    let content = ''
+    let filename = ''
+    
+    if (activeTab === 'inventory') {
+      content = `Bulan Inventory System - Inventory Report\nGenerated: ${new Date().toLocaleDateString()}\n\n` +
+        `Total Items: ${filteredItems.length}\n` +
+        `Low Stock Items: ${filteredItems.filter(item => item.quantity <= item.minimum_stock).length}\n\n` +
+        filteredItems.map(item => 
+          `${item.name} (${item.item_number || 'N/A'})\n` +
+          `  Category: ${categories.find(c => c.id === item.category_id)?.name || 'Uncategorized'}\n` +
+          `  Class: ${itemClasses.find(c => c.id === item.class_id)?.name || 'Unclassified'}\n` +
+          `  Location: ${locations.find(l => l.id === item.location_id)?.name || 'Unlocated'}\n` +
+          `  Quantity: ${item.quantity} ${item.unit}\n` +
+          `  Status: ${item.quantity <= item.minimum_stock ? 'Low Stock' : 'In Stock'}\n`
+        ).join('\n')
+      filename = `inventory_${new Date().toISOString().split('T')[0]}.txt`
+    } else if (activeTab === 'borrowers') {
+      content = `Bulan Inventory System - Borrowers Report\nGenerated: ${new Date().toLocaleDateString()}\n\n` +
+        `Active Borrowed Items: ${borrowTransactions.filter(t => t.status === 'borrowed').length}\n\n` +
+        borrowTransactions.filter(t => t.status === 'borrowed').map(transaction => {
+          const borrower = borrowers.find(b => b.id === transaction.borrower_id)
+          const item = items.find(i => i.id === transaction.item_id)
+          return `${borrower?.name || 'Unknown'}\n` +
+            `  Contact: ${borrower?.contact_number || 'N/A'}\n` +
+            `  Item: ${item?.name || 'Unknown'}\n` +
+            `  Quantity: ${transaction.quantity_borrowed}\n` +
+            `  Borrow Date: ${new Date(transaction.borrow_date).toLocaleDateString()}\n`
+        }).join('\n')
+      filename = `borrowers_${new Date().toISOString().split('T')[0]}.txt`
+    } else if (activeTab === 'transactions') {
+      const allTransactions = [
+        ...borrowTransactions.map(t => ({
+          type: 'Borrow',
+          person: borrowers.find(b => b.id === t.borrower_id)?.name || 'Unknown',
+          item: items.find(i => i.id === t.item_id)?.name || 'Unknown',
+          quantity: t.quantity_borrowed,
+          date: t.borrow_date,
+          status: t.status === 'borrowed' ? 'Borrowed' : `Returned (${t.return_date})`
+        })),
+        ...itemGiveaways.map(g => ({
+          type: 'Giveaway',
+          person: g.person_name,
+          item: items.find(i => i.id === g.item_id)?.name || 'Unknown',
+          quantity: g.quantity,
+          date: g.date_given,
+          status: 'Given'
+        }))
+      ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      
+      content = `Bulan Inventory System - Transaction History\nGenerated: ${new Date().toLocaleDateString()}\n\n` +
+        `Total Transactions: ${allTransactions.length}\n\n` +
+        allTransactions.map(t => 
+          `${t.type} - ${t.person}\n` +
+          `  Item: ${t.item}\n` +
+          `  Quantity: ${t.quantity}\n` +
+          `  Date: ${new Date(t.date).toLocaleDateString()}\n` +
+          `  Status: ${t.status}\n`
+        ).join('\n')
+      filename = `transactions_${new Date().toISOString().split('T')[0]}.txt`
+    }
+    
+    const blob = new Blob([content], { type: 'text/plain' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+    showSuccessModal('Export Successful', `Your ${activeTab} data has been exported to PDF (Text format)`)
   }
 
   return (
@@ -262,7 +413,11 @@ export default function UserDashboard() {
                 <Menu className="h-5 w-5" />
               </Button>
               <div className="flex items-center ml-4 lg:ml-0">
-                <Package className="h-8 w-8 text-orange-500 mr-3" />
+                <img 
+                  src="/image/bulan-logo.png" 
+                  alt="Bulan Inventory Logo" 
+                  className="h-8 w-auto mr-3"
+                />
                 <h1 className="text-xl font-bold text-white">Bulan Inventory</h1>
               </div>
             </div>
@@ -383,6 +538,35 @@ export default function UserDashboard() {
                   className="pl-10 border-2 border-gray-300 focus:border-blue-500 rounded-lg bg-white text-black"
                 />
               </div>
+              
+              {/* Additional filters for Borrowers and Transactions */}
+              {(activeTab === 'borrowers' || activeTab === 'transactions') && (
+                <>
+                  <select
+                    value={filterItem}
+                    onChange={(e) => setFilterItem(e.target.value)}
+                    className="px-3 py-2 border-2 border-gray-300 focus:border-blue-500 rounded-lg bg-white text-black"
+                  >
+                    <option value="">All Items</option>
+                    {items.map(item => (
+                      <option key={item.id} value={item.name}>{item.name}</option>
+                    ))}
+                  </select>
+                  
+                  {activeTab === 'transactions' && (
+                    <select
+                      value={filterType}
+                      onChange={(e) => setFilterType(e.target.value)}
+                      className="px-3 py-2 border-2 border-gray-300 focus:border-blue-500 rounded-lg bg-white text-black"
+                    >
+                      <option value="all">All Types</option>
+                      <option value="borrow">Borrow</option>
+                      <option value="giveaway">Giveaway</option>
+                    </select>
+                  )}
+                </>
+              )}
+              
               <Button variant="outline" className="flex items-center space-x-2 border-gray-300 hover:bg-gray-100 text-black">
                 <Filter className="h-4 w-4" />
                 <span>Filter</span>
@@ -393,7 +577,15 @@ export default function UserDashboard() {
                 onClick={downloadCSV}
               >
                 <Download className="h-4 w-4" />
-                <span>Export</span>
+                <span>Export CSV</span>
+              </Button>
+              <Button 
+                variant="outline" 
+                className="flex items-center space-x-2 border-gray-300 hover:bg-gray-100 text-black"
+                onClick={downloadPDF}
+              >
+                <Download className="h-4 w-4" />
+                <span>Export PDF</span>
               </Button>
             </div>
           </div>
@@ -740,7 +932,7 @@ export default function UserDashboard() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {items.map((item) => (
+                    {filteredItems.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell className="font-medium">{item.name}</TableCell>
                         <TableCell>{item.item_number || 'N/A'}</TableCell>
@@ -1084,7 +1276,17 @@ export default function UserDashboard() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {borrowTransactions.filter(t => t.status === 'borrowed').map((transaction) => {
+                          {borrowTransactions.filter(t => t.status === 'borrowed').filter(transaction => {
+                            const borrower = borrowers.find(b => b.id === transaction.borrower_id)
+                            const item = items.find(i => i.id === transaction.item_id)
+                            const matchesSearch = searchTerm === '' || 
+                              (borrower?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                               borrower?.contact_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                               item?.name?.toLowerCase().includes(searchTerm.toLowerCase()))
+                            const matchesItemFilter = filterItem === '' || 
+                              item?.name?.toLowerCase().includes(filterItem.toLowerCase())
+                            return matchesSearch && matchesItemFilter
+                          }).map((transaction) => {
                             const borrower = borrowers.find(b => b.id === transaction.borrower_id)
                             const item = items.find(i => i.id === transaction.item_id)
                             return (
@@ -1174,16 +1376,6 @@ export default function UserDashboard() {
               <div className="space-y-6">
                 <div className="flex justify-between items-center">
                   <h2 className="text-xl font-semibold">Transaction History</h2>
-                  <div className="space-x-2">
-                    <Button variant="outline" onClick={downloadCSV}>
-                      <Download className="h-4 w-4 mr-2" />
-                      Download CSV
-                    </Button>
-                    <Button variant="outline" onClick={downloadPDF}>
-                      <Download className="h-4 w-4 mr-2" />
-                      Download PDF
-                    </Button>
-                  </div>
                 </div>
 
                 <Table>
@@ -1212,7 +1404,17 @@ export default function UserDashboard() {
                       quantity: g.quantity,
                       date: g.date_given,
                       status: 'Given'
-                    }))].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((transaction, index) => (
+                    }))].filter(transaction => {
+                      const matchesSearch = searchTerm === '' || 
+                        transaction.person?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                        transaction.item?.toLowerCase().includes(searchTerm.toLowerCase())
+                      const matchesItemFilter = filterItem === '' || 
+                        transaction.item?.toLowerCase().includes(filterItem.toLowerCase())
+                      const matchesTypeFilter = filterType === 'all' || 
+                        (filterType === 'borrow' && transaction.type === 'Borrow') ||
+                        (filterType === 'giveaway' && transaction.type === 'Giveaway')
+                      return matchesSearch && matchesItemFilter && matchesTypeFilter
+                    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((transaction, index) => (
                       <TableRow key={index}>
                         <TableCell>
                           <span className={`px-2 py-1 rounded-full text-xs ${

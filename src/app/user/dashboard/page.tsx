@@ -220,9 +220,9 @@ export default function UserDashboard() {
           categories.find(c => c.id === item.category_id)?.name || 'Uncategorized',
           itemClasses.find(c => c.id === item.class_id)?.name || 'Unclassified',
           locations.find(l => l.id === item.location_id)?.name || 'Unlocated',
-          item.quantity,
+          item.quantity.toString(),
           item.unit,
-          item.minimum_stock,
+          item.minimum_stock.toString(),
           item.quantity <= item.minimum_stock ? 'Low Stock' : 'In Stock'
         ])
       ]
@@ -237,7 +237,7 @@ export default function UserDashboard() {
             borrower?.name || 'Unknown',
             borrower?.contact_number || 'N/A',
             item?.name || 'Unknown',
-            transaction.quantity_borrowed,
+            transaction.quantity_borrowed.toString(),
             new Date(transaction.borrow_date).toLocaleDateString(),
             'Borrowed'
           ]
@@ -270,7 +270,7 @@ export default function UserDashboard() {
           t.type,
           t.person,
           t.item,
-          t.quantity,
+          t.quantity.toString(),
           new Date(t.date).toLocaleDateString(),
           t.status
         ])

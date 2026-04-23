@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { ensureUserProfile, handleUserAuthentication } from '@/lib/userProfile'
 
 export interface User {
   id: string
@@ -26,55 +27,42 @@ export function useAuth(requiredRole?: 'user' | 'admin' | 'superadmin') {
         }
         setError(null)
 
-        // Get current session
-        const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        // Get current session and handle user profile
+        try {
+          const authResult = await handleUserAuthentication()
+          
+          // Set user state with profile data
+          setUser({
+            id: authResult.profile.id,
+            email: authResult.profile.email,
+            name: authResult.profile.name,
+            role: authResult.profile.role as 'user' | 'admin' | 'superadmin'
+          })
 
-        if (sessionError || !session) {
-          setError('Not authenticated')
+          console.log(`✅ User authenticated and profile ${authResult.operation}`)
+
+          // Check role requirements
+          if (requiredRole) {
+            const userRole = authResult.profile.role || 'user'
+            
+            if (requiredRole === 'superadmin' && userRole !== 'superadmin') {
+              setError('Insufficient permissions')
+              router.push('/user/dashboard')
+              return
+            }
+            
+            if (requiredRole === 'admin' && userRole !== 'admin' && userRole !== 'superadmin') {
+              setError('Insufficient permissions')
+              router.push('/user/dashboard')
+              return
+            }
+          }
+
+        } catch (authError) {
+          console.error('❌ Authentication error:', authError)
+          setError('Authentication failed')
           router.push('/login')
           return
-        }
-
-        // Get user profile from database
-        const { data: profileData, error: profileError } = await supabase
-          .from('users')
-          .select('*')
-          .eq('id', session.user.id)
-          .single()
-
-        if (profileError) {
-          console.error('Profile fetch error:', profileError)
-          // Use session data as fallback
-          setUser({
-            id: session.user.id!,
-            email: session.user.email!,
-            name: session.user.user_metadata?.name || session.user.email?.split('@')[0],
-            role: session.user.user_metadata?.role || 'user'
-          })
-        } else {
-          setUser({
-            id: profileData.id,
-            email: profileData.email,
-            name: profileData.name,
-            role: profileData.role as 'user' | 'admin' | 'superadmin'
-          })
-        }
-
-        // Check role requirements
-        if (requiredRole) {
-          const userRole = profileData?.role || session.user.user_metadata?.role || 'user'
-          
-          if (requiredRole === 'superadmin' && userRole !== 'superadmin') {
-            setError('Insufficient permissions')
-            router.push('/user/dashboard')
-            return
-          }
-          
-          if (requiredRole === 'admin' && userRole !== 'admin' && userRole !== 'superadmin') {
-            setError('Insufficient permissions')
-            router.push('/user/dashboard')
-            return
-          }
         }
 
       } catch (err) {
@@ -96,6 +84,17 @@ export function useAuth(requiredRole?: 'user' | 'admin' | 'superadmin') {
           setLoading(false)
           router.push('/login')
         } else if (event === 'SIGNED_IN' && session && !user) {
+          // User signed in - ensure profile is created/updated
+          try {
+            await ensureUserProfile(
+              session.user.id,
+              session.user.email || '',
+              session.user.user_metadata || {}
+            )
+            console.log('✅ User profile ensured on sign in')
+          } catch (profileError) {
+            console.error('❌ Error ensuring profile on sign in:', profileError)
+          }
           // Only re-check auth when signed in and we don't have user data yet
           checkAuth()
         } else if (event === 'TOKEN_REFRESHED' && session) {

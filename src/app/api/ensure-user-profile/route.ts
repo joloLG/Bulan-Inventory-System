@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
       email: email,
       contact_number: userMetadata?.contact_number || '',
       department_id: userMetadata?.department_id || null,
-      role: userMetadata?.role || 'user',
+      role: existingUser?.role || userMetadata?.role || 'user',
       status: 'active',
       updated_at: new Date().toISOString()
     }
